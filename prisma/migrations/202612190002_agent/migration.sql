@@ -1,0 +1,1 @@
+ALTER TABLE Server ADD COLUMN command JSON NULL, ADD COLUMN commandExpires DATETIME(3) NULL;

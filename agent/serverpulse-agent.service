@@ -1,0 +1,26 @@
+[Unit]
+Description=ServerPulse PM2 monitoring
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=6
+
+[Service]
+Type=simple
+User=appuser
+EnvironmentFile=/etc/serverpulse-agent.conf
+WorkingDirectory=/opt/serverpulse-agent
+ExecStart=/usr/bin/node /opt/serverpulse-agent/index.js
+Restart=on-failure
+RestartSec=10
+OOMScoreAdjust=-300
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target

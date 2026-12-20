@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id       String   @id @default(uuid())
+  email    String   @unique
+  password String
+  servers  Server[]
+  devices  Device[]
+}
+
+model Server {
+  id               String     @id @default(uuid())
+  name             String
+  ownerId          String
+  owner            User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  enrollment       String?    @unique
+  expires          DateTime?
+  credential       String?    @unique
+  lastSeen         DateTime?
+  snapshot         Json?
+  command          Json?
+  commandExpires   DateTime?
+  intentionalStops Json?
+  preferences      Json?
+  recovery         Json?
+  incidents        Incident[]
+  metrics          Metric[]
+
+  @@index([lastSeen])
+  @@index([ownerId])
+}
+
+model Incident {
+  id             String         @id @default(uuid())
+  serverId       String
+  server         Server         @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  kind           String
+  subject        String
+  activeKey      String?        @unique
+  openedAt       DateTime       @default(now())
+  resolvedAt     DateTime?
+  acknowledgedAt DateTime?
+  notifications  Notification[]
+
+  @@index([serverId, openedAt])
+}
+
+model Notification {
+  id         String   @id @default(uuid())
+  incidentId String
+  incident   Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  event      String
+  status     String   @default("pending")
+  attempts   Int      @default(0)
+  nextAt     DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  providerId String?
+  pushes     Push[]
+
+  @@unique([incidentId, event])
+  @@index([status, nextAt])
+}
+
+model Metric {
+  serverId  String
+  server    Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  minute    DateTime
+  sampledAt DateTime
+  host      Json
+  processes Json
+
+  @@id([serverId, minute])
+  @@index([minute])
+}
+
+model Device {
+  id          String @id @default(uuid())
+  ownerId     String
+  owner       User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  token       String @db.VarChar(255)
+  fingerprint String @unique
+  platform    String
+  pushes      Push[]
+
+  @@index([ownerId])
+}
+
+model Push {
+  id             String       @id @default(uuid())
+  deviceId       String
+  device         Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  state          String       @default("pending")
+  ticket         String?
+  attempts       Int          @default(0)
+  nextAt         DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([notificationId, deviceId])
+  @@index([state, nextAt])
+}
