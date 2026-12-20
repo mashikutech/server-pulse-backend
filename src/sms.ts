@@ -17,11 +17,11 @@ export function beemSettings(env: NodeJS.ProcessEnv, mapping: string) {
   const recipients = z
     .record(z.string().uuid(), z.string().regex(/^\+?[1-9]\d{7,14}$/))
     .parse(JSON.parse(config.SMS_RECIPIENTS));
-  if (!Object.keys(recipients).length) throw Error("No SMS recipients");
+
   return { ...config, recipients };
 }
 export function settings(env: NodeJS.ProcessEnv) {
-  if (env.SMS_ENABLED !== "true") return null;
+  if (env.SMS_ENABLED !== "true" || !env.SMS_RECIPIENTS) return null;
   return beemSettings(env, env.SMS_RECIPIENTS ?? "");
 }
 type Config = NonNullable<ReturnType<typeof settings>>;

@@ -1,3 +1,4 @@
+import { phoneRoutes } from "./phone";
 import { recovery } from "./recovery";
 import { devices } from "./push";
 import { metrics } from "./metrics";
@@ -46,26 +47,21 @@ const auth = z.object({
   password: z.string().min(12).max(256),
 });
 app.use(["/auth", "/agent/enroll"], rateLimit({ windowMs: 60000, limit: 20 }));
-async function hashPassword(password: string) {
+export async function hashPassword(password: string) {
   const salt = randomBytes(16).toString("hex");
   return salt + ":" + (await derive(password, salt)).toString("hex");
 }
 recovery(app, db, secret, hashPassword);
-app.post("/auth/register", async (req, res) => {
-  const { email, password } = auth.parse(req.body);
-
-  const user = await db.user.create({
-    data: { email, password: await hashPassword(password) },
-    select: { id: true, email: true },
-  });
-  res.status(201).json(user);
-});
+async function passwordMatches(password: string, stored?: string) {
+  const [salt, hash] = stored?.split(":") || [token(), ""];
+  const key = await derive(password, salt);
+  return !!stored && timingSafeEqual(key, Buffer.from(hash, "hex"));
+}
 app.post("/auth/login", async (req, res) => {
   const { email, password } = auth.parse(req.body);
   const user = await db.user.findUnique({ where: { email } });
-  const [salt, hash] = user?.password.split(":") || [token(), ""];
-  const key = await derive(password, salt);
-  if (!user || !timingSafeEqual(key, Buffer.from(hash, "hex"))) {
+  const valid = await passwordMatches(password, user?.password);
+  if (!user || !valid) {
     res.sendStatus(401);
     return;
   }
@@ -76,7 +72,7 @@ app.post("/auth/login", async (req, res) => {
     }),
   });
 });
-app.use(["/servers", "/devices"], async (req, res, next) => {
+app.use(["/servers", "/devices", "/profile"], async (req, res, next) => {
   let version: number;
   try {
     const payload = jwt.verify(bearer(req), secret, { algorithms: ["HS256"] });
@@ -96,8 +92,10 @@ app.use(["/servers", "/devices"], async (req, res, next) => {
     res.sendStatus(401);
     return;
   }
+  res.locals.version = version;
   next();
 });
+phoneRoutes(app, db, secret, hashPassword, passwordMatches);
 app.post("/servers", async (req, res) => {
   const name = z.string().trim().min(1).max(100).parse(req.body?.name);
   const enrollmentToken = token();

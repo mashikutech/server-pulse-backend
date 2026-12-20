@@ -19,8 +19,12 @@ Send JSON. Authenticated requests use `Authorization: Bearer <token>`.
 
 | Method and path | Token | Input and result |
 |---|---|---|
-| POST /auth/register | none | email and password (12–256 characters). Returns id and email |
-| POST /auth/login | none | Same fields. Returns accessToken for 15 minutes |
+| POST /auth/register/request | none | email, phone and password (12–256 characters). Sends a verification SMS |
+| POST /auth/register | none | Same fields plus code. Creates the account after verification |
+| GET /profile | access | Returns email, phone and phoneVerifiedAt |
+| POST /profile/phone/request | access | phone and current password. Sends a code to the proposed number |
+| POST /profile/phone/verify | access | Same fields plus code. Replaces the recovery number |
+| POST /auth/login | none | Email and password. Returns accessToken for 15 minutes |
 | POST /servers | access | name. Returns id and single-use enrollmentToken valid for 10 minutes |
 | POST /agent/enroll | enrollment | Empty JSON object. Save the returned agentToken securely |
 | POST /agent/heartbeat | agent | Send the report below every 30 seconds. Returns 204 |
@@ -128,15 +132,15 @@ Configure APNs and FCM in the mobile Expo project. If Expo enhanced push securit
 
 Each incident notification includes pushes with per-device state, attempts and updatedAt. Submitted means Expo issued a ticket. The worker queries receipts after 15 minutes. Accepted means the downstream provider accepted the message, not confirmation on the phone. Invalid registrations are removed along with their push records. Ambiguous submissions are marked unknown without resending. Rate limits get up to three submission attempts. See [Expo push delivery](https://docs.expo.dev/push-notifications/sending-notifications/).
 
-## Password recovery
+## Phone verification and password recovery
 
-Reuse the Beem credentials and SMS_ENABLED=true from the incident worker. Set a separate account UUID to private phone mapping in the backend .env after confirming ownership of the phone. Never grant recovery to a shared alert destination. Example only:
+Set SMS_ENABLED=true with the existing BEEM_URL, BEEM_API_KEY, BEEM_SECRET_KEY and BEEM_SOURCE_ADDR in the backend environment. No per-user environment changes are required for verified accounts. Beem charges for verification messages. The alert worker still uses SMS_RECIPIENTS separately.
 
-```dotenv
-SMS_RECOVERY_RECIPIENTS='{"00000000-0000-4000-8000-000000000001":"+255700000001"}'
-```
+Deploy the migration and API before updating the mobile client. Older clients can log in but cannot create accounts without verification. Existing users can add their number under Account. The optional SMS_RECOVERY_RECIPIENTS mapping is retained for legacy accounts without a verified phone only. Remove obsolete entries after enrollment. A mapped number stays reserved for the specified account. Never use a shared operational number for recovery.
 
-Each account needs its own private number. The API does not fall back to SMS_RECIPIENTS or accept user-supplied destinations. Changes to the number invalidate outstanding codes. Without a valid recovery mapping the endpoint returns 503. Accounts without a mapping receive no code. Normal alert preferences do not suppress requested recovery texts.
+Use an international number including country code, or Tanzanian 06/07 local format. Store the eight-digit code as a string on the client. Submit within ten minutes. Only five incorrect attempts are allowed. The backend stores a keyed digest and enforces a 60-second cooldown per number. Verification requests are limited to six per IP per 15 minutes and 100 per API process per hour. Apply additional provider spend controls before public enrollment. SMS verification confirms the phone, not ownership of the supplied email.
+
+The profile operation requires the current password at both steps. Pending changes leave the old phone active. Successful changes invalidate outstanding password reset codes. Neither reset requests nor incident preferences can redirect recovery SMS.
 
 Run `npm run build` and `npm run migrate` before starting the updated API. Restart with `pm2 restart serverpulse --update-env`. The agent needs no update.
 

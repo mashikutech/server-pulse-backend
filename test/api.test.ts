@@ -33,9 +33,24 @@ test("developer isolation, enrollment and heartbeat lifecycle", async (t) => {
     });
   assert.equal((await call("/health")).status, 200);
   assert.equal((await call("/servers")).status, 401);
+  let code = "";
+  app.locals.resetSms = {
+    recipients: {},
+    deliver: async (_phone: string, value: string) => {
+      code = value;
+    },
+  };
   async function login(email: string) {
     const data = { email, password: randomUUID() };
-    assert.equal((await call("/auth/register", "", data)).status, 201);
+    const phone = "+25571111111" + emails.indexOf(email);
+    assert.equal(
+      (await call("/auth/register/request", "", { ...data, phone })).status,
+      202,
+    );
+    assert.equal(
+      (await call("/auth/register", "", { ...data, phone, code })).status,
+      201,
+    );
     assert.equal(
       (await call("/auth/login", "", { ...data, password: randomUUID() }))
         .status,

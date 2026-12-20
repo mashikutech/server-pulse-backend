@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { app, db } from "../src/app";
+import { app, db, hashPassword } from "../src/app";
 
 test("Beem SMS recovery, cooldown, invalidation, attempt limit and single use", async (t) => {
   assert.ok(new URL(process.env.DATABASE_URL!).pathname.endsWith("_test"));
@@ -43,9 +43,10 @@ test("Beem SMS recovery, cooldown, invalidation, attempt limit and single use", 
   };
   app.locals.resetSms = undefined;
   assert.equal((await forgot()).status, 503);
-  const registration = await call("/auth/register", { email, password });
-  assert.equal(registration.status, 201);
-  const { id } = await registration.json();
+  // Legacy account created before phone verification was available.
+  const { id } = await db.user.create({
+    data: { email, password: await hashPassword(password) },
+  });
   const env = {
     SMS_ENABLED: "true",
     BEEM_URL: "https://apisms.beem.africa/v1/send",
@@ -54,7 +55,7 @@ test("Beem SMS recovery, cooldown, invalidation, attempt limit and single use", 
     BEEM_SOURCE_ADDR: "Test",
     SMS_RECIPIENTS: JSON.stringify({ [id]: "255700000002" }),
   };
-  assert.equal(recoverySms(env), undefined);
+  assert.deepEqual(recoverySms(env)?.recipients, {});
   const mock: typeof fetch = async (url, opts) => {
     const body = JSON.parse(String(opts?.body));
     assert.equal(url, env.BEEM_URL);
@@ -104,8 +105,30 @@ test("Beem SMS recovery, cooldown, invalidation, attempt limit and single use", 
   assert.equal((await reset(third)).status, 400);
   assert.equal((await call("/servers", undefined, accessToken)).status, 401);
   assert.equal((await call("/auth/login", { email, password })).status, 401);
+  const signedIn = await call("/auth/login", { email, password: replacement });
+  assert.equal(signedIn.status, 200);
+  const jwt = (await signedIn.json()).accessToken;
   assert.equal(
-    (await call("/auth/login", { email, password: replacement })).status,
+    (await (await call("/profile", undefined, jwt)).json()).phone,
+    null,
+  );
+  const details = { phone: "0700000001", password: replacement };
+  assert.equal(
+    (await call("/profile/phone/request", details, jwt)).status,
+    202,
+  );
+  assert.equal(
+    (
+      await call(
+        "/profile/phone/verify",
+        { ...details, code: await waitCode(4) },
+        jwt,
+      )
+    ).status,
     200,
+  );
+  assert.equal(
+    (await (await call("/profile", undefined, jwt)).json()).phone,
+    "+255700000001",
   );
 });

@@ -8,15 +8,18 @@ datasource db {
 }
 
 model User {
-  id             String    @id @default(uuid())
-  email          String    @unique
-  password       String
-  sessionVersion Int       @default(0)
-  resetHash      String?   @db.VarChar(64)
-  resetExpires   DateTime?
-  resetAttempts  Int       @default(0)
-  servers        Server[]
-  devices        Device[]
+  id              String    @id @default(uuid())
+  email           String    @unique
+  password        String
+  sessionVersion  Int       @default(0)
+  phone           String?   @unique @db.VarChar(16)
+  phoneVerifiedAt DateTime?
+  phoneVersion    Int       @default(0)
+  resetHash       String?   @db.VarChar(64)
+  resetExpires    DateTime?
+  resetAttempts   Int       @default(0)
+  servers         Server[]
+  devices         Device[]
 }
 
 model Server {
@@ -110,4 +113,14 @@ model Push {
 
   @@unique([notificationId, deviceId])
   @@index([state, nextAt])
+}
+
+model PhoneChallenge {
+  key      String   @id @db.VarChar(64)
+  subject  String   @db.VarChar(64)
+  digest   String   @db.VarChar(64)
+  attempts Int      @default(0)
+  expires  DateTime
+
+  @@index([expires])
 }

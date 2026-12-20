@@ -6,9 +6,9 @@ import { z } from "zod";
 import { rateLimit } from "express-rate-limit";
 
 export function recoverySms(env: NodeJS.ProcessEnv, http = fetch) {
-  if (env.SMS_ENABLED !== "true" || !env.SMS_RECOVERY_RECIPIENTS) return;
+  if (env.SMS_ENABLED !== "true") return;
   try {
-    const config = beemSettings(env, env.SMS_RECOVERY_RECIPIENTS);
+    const config = beemSettings(env, env.SMS_RECOVERY_RECIPIENTS || "{}");
     const numbers = Object.values(config.recipients).map((n) =>
       n.replace(/^\+/, ""),
     );
@@ -16,11 +16,18 @@ export function recoverySms(env: NodeJS.ProcessEnv, http = fetch) {
       throw Error("Shared recovery numbers are unsupported");
     return {
       recipients: config.recipients,
-      async deliver(to: string, code: string) {
+      async deliver(
+        to: string,
+        code: string,
+        purpose:
+          "password reset" | "registration" | "phone change" = "password reset",
+      ) {
         const result = await send(
           config,
           to,
-          "ServerPulse password reset code: " +
+          "ServerPulse " +
+            purpose +
+            " code: " +
             code +
             ". Expires in 10 minutes. Never share this code. If you did not request it, ignore this SMS.",
           http,
@@ -34,7 +41,7 @@ export function recoverySms(env: NodeJS.ProcessEnv, http = fetch) {
     );
   }
 }
-type Channel = NonNullable<ReturnType<typeof recoverySms>>;
+export type Channel = NonNullable<ReturnType<typeof recoverySms>>;
 const ttl = 600000;
 const email = z.string().trim().toLowerCase().email().max(191);
 const reset = z.object({
@@ -56,10 +63,15 @@ export function recovery(
   async function issue(address: string, channel: Channel) {
     const user = await db.user.findUnique({
       where: { email: address },
-      select: { id: true, sessionVersion: true },
+      select: {
+        id: true,
+        phone: true,
+        phoneVersion: true,
+        sessionVersion: true,
+      },
     });
     if (!user) return;
-    const number = channel.recipients[user.id];
+    const number = user.phone ?? channel.recipients[user.id];
     if (!number) return;
     const code = String(randomInt(100000000)).padStart(8, "0");
     const resetHash = digest(user.id, number, code);
@@ -67,6 +79,7 @@ export function recovery(
       where: {
         id: user.id,
         sessionVersion: user.sessionVersion,
+        phoneVersion: user.phoneVersion,
         OR: [
           { resetExpires: null },
           { resetExpires: { lte: new Date(Date.now() + ttl - 60000) } },
@@ -102,12 +115,10 @@ export function recovery(
         return;
       }
       // Respond independently of account lookup and SMS timing.
-      res
-        .status(202)
-        .json({
-          message:
-            "If recovery is configured for this account, a code will be sent by SMS.",
-        });
+      res.status(202).json({
+        message:
+          "If recovery is configured for this account, a code will be sent by SMS.",
+      });
       void issue(address, channel).catch(() =>
         console.error("Password reset request failed"),
       );
@@ -119,13 +130,16 @@ export function recovery(
       where: { email: input.email },
       select: {
         id: true,
+        phone: true,
         resetHash: true,
         resetExpires: true,
         resetAttempts: true,
       },
     });
     const number =
-      user && (app.locals.resetSms as Channel | undefined)?.recipients[user.id];
+      user &&
+      app.locals.resetSms &&
+      (user.phone ?? (app.locals.resetSms as Channel).recipients[user.id]);
     const invalid = () =>
       res.status(400).json({ error: "Invalid or expired code" });
     if (
