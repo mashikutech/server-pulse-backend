@@ -4,8 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { scan } from "./incidents";
 
-export function settings(env: NodeJS.ProcessEnv) {
-  if (env.SMS_ENABLED !== "true") return null;
+export function beemSettings(env: NodeJS.ProcessEnv, mapping: string) {
   const config = z
     .object({
       BEEM_URL: z.literal("https://apisms.beem.africa/v1/send"),
@@ -14,12 +13,16 @@ export function settings(env: NodeJS.ProcessEnv) {
       BEEM_SOURCE_ADDR: z.string().trim().min(1),
       SMS_RECIPIENTS: z.string(),
     })
-    .parse(env);
+    .parse({ ...env, SMS_RECIPIENTS: mapping });
   const recipients = z
     .record(z.string().uuid(), z.string().regex(/^\+?[1-9]\d{7,14}$/))
     .parse(JSON.parse(config.SMS_RECIPIENTS));
   if (!Object.keys(recipients).length) throw Error("No SMS recipients");
   return { ...config, recipients };
+}
+export function settings(env: NodeJS.ProcessEnv) {
+  if (env.SMS_ENABLED !== "true") return null;
+  return beemSettings(env, env.SMS_RECIPIENTS ?? "");
 }
 type Config = NonNullable<ReturnType<typeof settings>>;
 export async function send(
@@ -77,7 +80,12 @@ export async function dispatch(
     data: { status: "unknown" },
   });
   const jobs = await db.notification.findMany({
-    where: { status: "pending", nextAt: { lte: now } },
+    // Exclude orphaned rows before the batch limit so they cannot block alerts.
+    where: {
+      status: "pending",
+      nextAt: { lte: now },
+      incident: { is: { server: { is: { ownerId: { not: "" } } } } },
+    },
     orderBy: [{ nextAt: "asc" }, { event: "asc" }],
 
     take: 25,

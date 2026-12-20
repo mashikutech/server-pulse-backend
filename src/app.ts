@@ -1,3 +1,4 @@
+import { recovery } from "./recovery";
 import { devices } from "./push";
 import { metrics } from "./metrics";
 import { live } from "./live";
@@ -45,12 +46,16 @@ const auth = z.object({
   password: z.string().min(12).max(256),
 });
 app.use(["/auth", "/agent/enroll"], rateLimit({ windowMs: 60000, limit: 20 }));
+async function hashPassword(password: string) {
+  const salt = randomBytes(16).toString("hex");
+  return salt + ":" + (await derive(password, salt)).toString("hex");
+}
+recovery(app, db, secret, hashPassword);
 app.post("/auth/register", async (req, res) => {
   const { email, password } = auth.parse(req.body);
-  const salt = randomBytes(16).toString("hex");
-  const hash = await derive(password, salt);
+
   const user = await db.user.create({
-    data: { email, password: salt + ":" + hash.toString("hex") },
+    data: { email, password: await hashPassword(password) },
     select: { id: true, email: true },
   });
   res.status(201).json(user);
@@ -65,16 +70,29 @@ app.post("/auth/login", async (req, res) => {
     return;
   }
   res.json({
-    accessToken: jwt.sign({}, secret, { subject: user.id, expiresIn: "15m" }),
+    accessToken: jwt.sign({ version: user.sessionVersion }, secret, {
+      subject: user.id,
+      expiresIn: "15m",
+    }),
   });
 });
-app.use(["/servers", "/devices"], (req, res, next) => {
+app.use(["/servers", "/devices"], async (req, res, next) => {
+  let version: number;
   try {
     const payload = jwt.verify(bearer(req), secret, { algorithms: ["HS256"] });
     if (typeof payload === "string" || !payload.sub) throw Error();
+    version = payload.version ?? 0;
     res.locals.ownerId = payload.sub;
     res.locals.expires = (payload.exp ?? 0) * 1000;
   } catch {
+    res.sendStatus(401);
+    return;
+  }
+  const account = await db.user.findUnique({
+    where: { id: res.locals.ownerId },
+    select: { sessionVersion: true },
+  });
+  if (!account || account.sessionVersion !== version) {
     res.sendStatus(401);
     return;
   }

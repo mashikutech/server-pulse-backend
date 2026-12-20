@@ -41,7 +41,7 @@ Example report with memory values in bytes
 
 Status is pending until the first report. At 90 seconds without a report it becomes offline on the next read. Offline means contact was lost. A stale snapshot cannot establish which applications are still running. An expired or lost enrollment token requires deleting and adding the server again.
 
-See [Agent setup and PM2 commands](agent/README.md). The incident scanner and SMS worker run inside the API process. Before exposing registration publicly, configure trusted proxy boundaries and abuse protection, add account recovery and verify email ownership. Never send SSH or database credentials in reports.
+See [Agent setup and PM2 commands](agent/README.md). The incident scanner and SMS worker run inside the API process. Before exposing registration publicly, configure trusted proxy boundaries and abuse protection, configure SMS recovery and verify email ownership. Never send SSH or database credentials in reports.
 
 ## Incidents and Beem SMS
 
@@ -127,3 +127,20 @@ The mobile client must obtain permission and its project-specific Expo token. Us
 Configure APNs and FCM in the mobile Expo project. If Expo enhanced push security is enabled, set EXPO_ACCESS_TOKEN in the backend environment only. Device tokens are stored in MySQL. Protect the database and backups. Push payloads include server name, incident kind and subject, which may appear on lock screens.
 
 Each incident notification includes pushes with per-device state, attempts and updatedAt. Submitted means Expo issued a ticket. The worker queries receipts after 15 minutes. Accepted means the downstream provider accepted the message, not confirmation on the phone. Invalid registrations are removed along with their push records. Ambiguous submissions are marked unknown without resending. Rate limits get up to three submission attempts. See [Expo push delivery](https://docs.expo.dev/push-notifications/sending-notifications/).
+
+## Password recovery
+
+Reuse the Beem credentials and SMS_ENABLED=true from the incident worker. Set a separate account UUID to private phone mapping in the backend .env after confirming ownership of the phone. Never grant recovery to a shared alert destination. Example only:
+
+```dotenv
+SMS_RECOVERY_RECIPIENTS='{"00000000-0000-4000-8000-000000000001":"+255700000001"}'
+```
+
+Each account needs its own private number. The API does not fall back to SMS_RECIPIENTS or accept user-supplied destinations. Changes to the number invalidate outstanding codes. Without a valid recovery mapping the endpoint returns 503. Accounts without a mapping receive no code. Normal alert preferences do not suppress requested recovery texts.
+
+Run `npm run build` and `npm run migrate` before starting the updated API. Restart with `pm2 restart serverpulse --update-env`. The agent needs no update.
+
+- POST /auth/forgot-password accepts email as the account identifier. A 202 response is identical for known and unknown addresses. It does not confirm SMS delivery. Requests are limited to eight per IP in 15 minutes and one SMS per account per minute. Delivery is asynchronous. If submission fails, check Beem credentials, sender approval and balance, then request a fresh code after one minute.
+- POST /auth/reset-password accepts email, code (eight-digit string including leading zeros) and password (12–256 characters). The latest code is valid for ten minutes and at most five incorrect attempts. A successful reset consumes the code and returns 204. Existing access tokens fail on subsequent authenticated requests. Existing agent credentials and device registrations are unaffected. Already-open log streams can continue until their normal timeout.
+
+Keep JWT_SECRET private and stable across all API processes. Do not log request bodies. Neither reset codes nor passwords belong in URLs.

@@ -8,11 +8,15 @@ datasource db {
 }
 
 model User {
-  id       String   @id @default(uuid())
-  email    String   @unique
-  password String
-  servers  Server[]
-  devices  Device[]
+  id             String    @id @default(uuid())
+  email          String    @unique
+  password       String
+  sessionVersion Int       @default(0)
+  resetHash      String?   @db.VarChar(64)
+  resetExpires   DateTime?
+  resetAttempts  Int       @default(0)
+  servers        Server[]
+  devices        Device[]
 }
 
 model Server {
