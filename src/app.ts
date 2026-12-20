@@ -12,6 +12,9 @@ import { z } from "zod";
 
 export const db = new PrismaClient();
 export const app = express();
+
+// Nginx connects locally. Stop at the first non-loopback address in the chain.
+app.set("trust proxy", "loopback");
 const secret = z.string().min(32).parse(process.env.JWT_SECRET);
 const token = () => randomBytes(32).toString("hex");
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
