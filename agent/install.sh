@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-[[ $EUID == 0 && $# == 5 ]] || { echo 'Usage as root: bash install.sh USER HTTPS_ORIGIN PM2_HOME NODE_PATH PM2_PATH'; exit 1; }
+[[ $EUID == 0 && $# == 5 ]] || { echo 'Usage as root: bash install.sh USER HTTPS_BASE_URL PM2_HOME NODE_PATH PM2_PATH'; exit 1; }
 user=$1
-[[ $user =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ && $2 =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]]
+[[ $user =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ && $2 =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/api)?/?$ ]]
 for path in "$3" "$4" "$5"; do [[ $path =~ ^/[a-zA-Z0-9_./-]+$ ]]; done
 [[ -x $4 && -x $5 && -S $3/rpc.sock ]] || { echo 'Check executable paths and running PM2 socket'; exit 1; }
 [[ ! -e /etc/serverpulse-agent.conf && ! -e /var/lib/serverpulse/agent.token && ! -e /etc/systemd/system/serverpulse-agent.service ]] || { echo 'Existing installation detected'; exit 1; }

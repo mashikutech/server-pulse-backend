@@ -1,13 +1,13 @@
 # AlmaLinux monitoring agent
 
-Run the API migration first and expose the API at a trusted HTTPS origin. Build off the VPS with `npm run package:agent` from the backend. Copy dist/serverpulse-agent.tar.gz to a trusted empty directory on the server and extract it there. The bundle uses Node built-ins and the existing PM2 CLI. No npm install on the VPS is required.
+Run the API migration first and expose the API at a trusted HTTPS address. Include /api in the installer URL when Nginx serves the API under that prefix. Build off the VPS with `npm run package:agent` from the backend. Copy dist/serverpulse-agent.tar.gz to a trusted empty directory on the server and extract it there. The bundle uses Node built-ins and the existing PM2 CLI. No npm install on the VPS is required.
 
 Use Node 22.12+ and the same Linux account, PM2_HOME and executables as the running PM2 daemon. Check with `id -un`, `command -v node`, `command -v pm2` and `echo "${PM2_HOME:-$HOME/.pm2}"`. A root-owned PM2 daemon implies root-level access. Prefer migrating apps to a dedicated account. Never give a different user access to root’s PM2 socket.
 
 Create a server using POST /servers. Within ten minutes run the installer as root from the extracted directory, substituting your values. It prompts for the one-time token, stores a mode 0600 agent credential and starts only the new service.
 
 ```sh
-bash install.sh appuser https://api.example.org /home/appuser/.pm2 /usr/bin/node /usr/local/bin/pm2
+bash install.sh appuser https://api.example.org/api /home/appuser/.pm2 /usr/bin/node /usr/local/bin/pm2
 systemctl status serverpulse-agent
 journalctl -u serverpulse-agent -n 30
 ```

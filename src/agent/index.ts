@@ -8,9 +8,18 @@ if (
   !(base.protocol === "http:" && base.hostname === "127.0.0.1")
 )
   throw Error("HTTPS required");
+if (
+  base.username ||
+  base.password ||
+  base.search ||
+  base.hash ||
+  !["/", "/api", "/api/"].includes(base.pathname)
+)
+  throw Error("Expected an API base URL with an optional /api suffix");
+base.pathname = base.pathname === "/" ? "/" : "/api/";
 const file = process.env.SP_TOKEN_FILE || "/var/lib/serverpulse/agent.token";
 async function post(path: string, key: string, body: unknown) {
-  const r = await fetch(new URL("/agent/" + path, base), {
+  const r = await fetch(new URL("agent/" + path, base), {
     method: "POST",
     headers: {
       Authorization: "Bearer " + key,
